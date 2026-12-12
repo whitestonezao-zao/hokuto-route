@@ -241,6 +241,8 @@ function sectionLine(t, i) {
     return t.lines[0] === '本線' ? '北斗本線' : t.lines[0];
 }
 function displayKind(t, i) {
+    var holidayNumber = /^(?:710([1-6])|720([1-4]))M$/.exec(t.id);
+    if (t.kind.indexOf('ホリデー快速') === 0 && holidayNumber) return t.kind + (holidayNumber[1] || holidayNumber[2]) + '号';
     if (t.kind !== '内浜線直通') return t.kind;
     var line=sectionLine(t,i), towardMain=GROUPS[0][1].indexOf(t.dest)>=0;
     if (towardMain && line==='北斗本線') return '普通';
