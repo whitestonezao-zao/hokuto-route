@@ -99,6 +99,7 @@ input[type=date]{display:block;width:100%;min-width:0;height:46px;padding:8px 10
 .seg label{touch-action:manipulation;position:relative}.seg input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:1}.seg label.selected{background:var(--navy);color:white}
 select,input[type=date]{max-width:100%;min-width:0}.tt-detail:not([open]){display:none}.tt-detail.legacy-modal[open]{display:block;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);margin:0;z-index:1000;overflow:auto;box-shadow:0 0 0 100vmax rgba(20,42,70,.4)}
 @media(max-width:600px){.tt-result-controls{padding:12px}.main-nav button,.tt-close,.tt-train{touch-action:manipulation}.tt-detail{max-height:80vh;overflow:auto;-webkit-overflow-scrolling:touch}.time-control .edge-search button{min-width:0}}
+.tt-stoplist .pass-row{color:var(--muted)}
 </style></head><body><header><div class="inner"><div class="logo">北</div><div><h1>北斗鉄道乗換案内</h1><small>HOKUTO RAILWAY / ROUTE SEARCH</small></div></div></header><main><nav class="main-nav" aria-label="機能選択"><button type="button" id="navRoute" aria-current="page">乗換案内</button><button type="button" id="navTT">時刻表</button></nav><form class="panel" id="form"><h2>経路を検索</h2><div class="station-fields"><div><label for="from">出発駅</label><select id="from"></select></div><button class="swap" type="button" id="swap" aria-label="出発駅と到着駅を入れ替え">⇄</button><div><label for="to">到着駅</label><select id="to"></select></div></div><div class="settings"><div class="date-row"><div><label for="date">指定日</label><input type="date" id="date" min="2026-01-01" max="2027-12-31" required></div><div><label>適用ダイヤ</label><output id="dayLabel" class="day-label" aria-live="polite"></output></div><p class="date-caption" id="dateCaption">土日・祝日は休日ダイヤを適用します。</p></div><div><label>検索条件</label><div class="seg"><label><input type="radio" name="mode" value="depart">出発</label><label><input type="radio" name="mode" value="arrive" checked>到着</label></div></div><div class="time-control"><label for="hour">指定時刻</label><div class="time-fields"><select id="hour" aria-label="時"></select><span>時</span><select id="minute" aria-label="分"></select><span>分</span></div><div class="edge-search"><button type="button" id="nowTrain" aria-pressed="false">現在時刻</button><button type="button" id="firstTrain" aria-pressed="false">始発</button><button type="button" id="lastTrain" aria-pressed="false">終電</button></div><p id="specialCaption" class="special-caption" aria-live="polite" hidden></p></div><div><label for="transfer">最小乗換時間</label><select id="transfer"><option value="0">0分</option><option value="1">1分</option><option value="2" selected>2分（標準）</option><option value="3">3分</option><option value="5">5分</option><option value="10">10分</option></select></div></div><button class="search" type="submit">検索する</button><p class="note">到着指定は指定時刻までに着ける最も遅い出発便、出発指定は指定時刻以降の最も早い到着便を優先します。</p></form><section id="resultPage" hidden><button type="button" class="result-back" id="backToSearch">← 検索条件に戻る</button><div id="resultContext" class="result-context"></div><section id="results" aria-live="polite"></section></section><section id="ttPage" hidden><div class="panel"><h2>駅時刻表</h2><div class="tt-fields"><div><label for="ttStation">駅</label><select id="ttStation"></select></div><div><label for="ttDate">指定日</label><input type="date" id="ttDate" min="2026-01-01" max="2027-12-31" required></div><div class="tt-dir"><label for="ttDirection">路線・方面</label><select id="ttDirection"></select></div></div><button class="search" type="button" id="ttSearch">時刻表を表示</button></div></section><section id="ttResultPage" hidden><button type="button" class="result-back" id="ttBack">← 時刻表の検索条件に戻る</button><div class="panel tt-result-controls"><label for="ttResultDirection">路線・方面</label><select id="ttResultDirection"></select></div><section id="ttResults" aria-live="polite"></section></section><dialog id="ttDetail" class="tt-detail"><div class="tt-detail-top"><h2 id="ttDetailTitle">列車詳細</h2><button type="button" class="tt-close" id="ttClose">閉じる</button></div><div id="ttDetailBody"></div></dialog></main><script>
 // Compatibility for older mobile Safari.
 (function () {
@@ -233,15 +234,38 @@ function adjacentArrival(day, from, to, arrival, transfer, direction, currentDep
 }
 function fmt(t) { return [Math.floor(t / 3600), Math.floor(t % 3600 / 60)].map(x => String(x).padStart(2, '0')).join(':'); }
 function duration(s) { return `${Math.floor(s / 3600) ? Math.floor(s / 3600) + '時間' : ''}${Math.floor(s % 3600 / 60)}分`; }
-function lineName(e) { let t = e.t; return t.lines.length > 1 ? '北斗本線・内浜線直通' : t.lines[0] === '本線' ? '北斗本線' : t.lines[0]; }
-function color(e) { return e.t.kind.includes('特別') ? '#7845a1' : e.t.kind.includes('快速') ? '#bd3535' : e.t.lines.includes('内浜線') ? '#d67b26' : e.t.lines.includes('奥山線') ? '#22856b' : '#1765ac'; }
+function sectionLine(t, i) {
+    var a = t.stops[i] && t.stops[i][0], b = t.stops[i+1] && t.stops[i+1][0];
+    if (!b && i > 0) { b = a; a = t.stops[i-1][0]; }
+    for (var k=0;k<TT_LINES.length;k++) { var pair=TT_LINES[k]; if (pair[1].indexOf(a)>=0 && pair[1].indexOf(b)>=0) return pair[0]; }
+    return t.lines[0] === '本線' ? '北斗本線' : t.lines[0];
+}
+function displayKind(t, i) {
+    if (t.kind !== '内浜線直通') return t.kind;
+    var line=sectionLine(t,i), towardMain=GROUPS[0][1].indexOf(t.dest)>=0;
+    if (towardMain && line==='北斗本線') return '普通';
+    if (towardMain && line==='内浜線') return '北斗本線直通';
+    return t.kind;
+}
+function lineName(e) { var t=e.t, kind=displayKind(t,e.i); if(t.kind==='内浜線直通') { if(kind==='普通') return '北斗本線'; if(kind==='北斗本線直通') return '内浜線'; return '北斗本線・内浜線直通'; } return t.lines.length > 1 ? '北斗本線・内浜線直通' : t.lines[0] === '本線' ? '北斗本線' : t.lines[0]; }
+function rideKind(e) { var k=displayKind(e.t,e.i); return k==='内浜線直通' ? '' : k+'　'; }
+function color(e) { var k=displayKind(e.t,e.i==null?0:e.i); return k.indexOf('特別')>=0 ? '#7845a1' : k.indexOf('快速')>=0 ? '#bd3535' : e.t.kind==='内浜線直通' && k==='普通' ? '#1765ac' : e.t.lines.indexOf('内浜線')>=0 ? '#d67b26' : e.t.lines.indexOf('奥山線')>=0 ? '#22856b' : '#1765ac'; }
+// Expand skipped stations for presentation only; the original stop data and routing stay unchanged.
+function displayStops(t, first, last) {
+    var result=[];
+    for(var i=first;i<=last;i++) {
+        if(i>first) { var route=stationPath(t.stops[i-1][0],t.stops[i][0]); for(var j=1;j<route.length-1;j++) result.push({s:[route[j],null,null,null],i:-1,pass:true}); }
+        result.push({s:t.stops[i],i:i,pass:false});
+    }
+    return result;
+}
 function originMark() { return '<span class="origin-mark">始発</span>'; }
 function stop(s, t, kind, origin = false) { return `<div class="stop"><div class="clock">${fmt(t)}</div><div class="dot"></div><div class="name">${s[0]}${origin ? originMark() : ''}<span class="platform">${s[3] ? s[3] + '番線　' : ''}${kind}</span></div></div>`; }
 function renderRoute(p, i, time, reverse, navigated = false, special = null) {
     let a = p[0].dep, b = p.at(-1).arr;
     let html = `<article class="journey"><div class="summary"><div class="option">${navigated ? '到着順で選択した経路' : special === 'first' ? '始発（最も早い到着）' : special === 'last' ? '終電（最も遅い出発）' : i === 0 ? (reverse ? '最も遅い出発' : '最も早い到着') : '別の経路 ' + (i + 1)}</div><div class="times">${fmt(a)} <span class="arrow">→</span> ${fmt(b)}</div><div class="meta"><span>所要 ${duration(b - a)}</span><span>乗換 ${p.length - 1}回</span>${reverse && !navigated && !special ? `<span>指定時刻の${duration(time - b)}前</span>` : ''}</div></div><div class="steps">`;
     p.forEach((e, j) => { let t = e.t, s = t.stops[e.i], z = t.stops[e.j]; if (j)
-        html += `<div class="transfer">乗換　${duration(e.dep - p[j - 1].arr)}</div>`; html += stop(s, e.dep, '発', e.i === 0); let intermediate = t.stops.slice(e.i + 1, e.j); html += `<div class="ride" style="border-color:${color(e)}"><strong style="color:${color(e)}">${lineName(e)}　${t.kind === '内浜線直通' ? '' : t.kind + '　'}${t.dest}行き</strong><small>${t.id}${t.seasonal ? '（冬季予定臨）' : ''} ・ ${t.cars} ・ ${duration(e.arr - e.dep)} ・ ${e.j - e.i}駅</small>${intermediate.length ? `<details><summary>途中停車駅 (${intermediate.length})</summary><ul class="intermediate">${intermediate.map(x => { var _a; return `<li>${fmt((_a = x[2]) !== null && _a !== void 0 ? _a : x[1])}　${x[0]}</li>`; }).join('')}</ul></details>` : ''}</div>` + stop(z, e.arr, '着'); });
+        html += `<div class="transfer">乗換　${duration(e.dep - p[j - 1].arr)}</div>`; html += stop(s, e.dep, '発', e.i === 0); let intermediate = displayStops(t,e.i,e.j).slice(1,-1); html += `<div class="ride" style="border-color:${color(e)}"><strong style="color:${color(e)}">${lineName(e)}　${rideKind(e)}${t.dest}行き</strong><small>${t.id}${t.seasonal ? '（冬季予定臨）' : ''} ・ ${t.cars} ・ ${duration(e.arr - e.dep)} ・ ${e.j - e.i}駅</small>${intermediate.length ? `<details><summary>途中駅 (${intermediate.length})</summary><ul class="intermediate">${intermediate.map(x => `<li>${x.pass ? '通過' : fmt(x.s[2] == null ? x.s[1] : x.s[2])}　${x.s[0]}</li>`).join('')}</ul></details>` : ''}</div>` + stop(z, e.arr, '着'); });
     return html + '</div></article>';
 }
 // Official holiday dates published by the Cabinet Office for 2026 and 2027.
@@ -446,7 +470,7 @@ if (typeof document !== 'undefined') {
     $('ttStation').onchange = () => { refreshTTDirections(); $('ttResults').replaceChildren(); };
     $('ttDate').onchange = () => { $('ttResults').replaceChildren(); };
     $('ttDirection').onchange = () => { $('ttResultDirection').value = $('ttDirection').value; $('ttResults').replaceChildren(); };
-    function showTTDetail(row) { const { t, i } = row; $('ttDetailTitle').textContent = t.kind + ' ' + t.dest + '行き'; $('ttDetailBody').innerHTML = `<p class="tt-detail-sub">${t.id} ・ ${t.cars}${t.seasonal ? ' ・ 冬季予定臨' : ''}</p><table class="tt-stoplist"><thead><tr><th>停車駅</th><th>着</th><th>発</th><th>番線</th></tr></thead><tbody>${t.stops.map((s, j) => { var _a; return `<tr class="${j === i ? 'current' : ''}"><td>${s[0]}${j === 0 ? originMark() : ''}</td><td>${s[1] == null ? '—' : fmt(s[1])}</td><td>${s[2] == null ? '—' : fmt(s[2])}</td><td>${(_a = s[3]) !== null && _a !== void 0 ? _a : '—'}</td></tr>`; }).join('')}</tbody></table>`; const dlg = $('ttDetail'); try {
+    function showTTDetail(row) { const { t, i } = row; $('ttDetailTitle').textContent = displayKind(t,i) + ' ' + t.dest + '行き'; $('ttDetailBody').innerHTML = `<p class="tt-detail-sub">${t.id} ・ ${t.cars}${t.seasonal ? ' ・ 冬季予定臨' : ''}</p><table class="tt-stoplist"><thead><tr><th>駅名</th><th>着</th><th>発</th><th>番線</th></tr></thead><tbody>${displayStops(t,0,t.stops.length-1).map(x => { var s=x.s,j=x.i; if(x.pass) return `<tr class="pass-row"><td>${s[0]}</td><td colspan="2">通過</td><td></td></tr>`; var _a; return `<tr class="${j === i ? 'current' : ''}"><td>${s[0]}${j === 0 ? originMark() : ''}</td><td>${s[1] == null ? '—' : fmt(s[1])}</td><td>${s[2] == null ? '—' : fmt(s[2])}</td><td>${(_a = s[3]) !== null && _a !== void 0 ? _a : '—'}</td></tr>`; }).join('')}</tbody></table>`; const dlg = $('ttDetail'); try {
         if (typeof dlg.showModal === 'function') {
             dlg.showModal();
             return;
@@ -470,7 +494,7 @@ if (typeof document !== 'undefined') {
         return;
     } const groups = new Map(); rows.forEach((r, i) => { const h = Math.floor(r.dep / 3600); if (!groups.has(h))
         groups.set(h, []); groups.get(h).push([r, i]); }); let html = '<div class="tt-wrap">'; for (const [h, rs] of groups) {
-        html += `<div class="tt-hour"><div class="tt-hour-label">${h}時</div><div class="tt-trains">${rs.map(([r, i]) => `<button class="tt-train" type="button" data-train="${i}" style="border-left-color:${color({ t: r.t })}"><span class="tt-minute" style="color:${color({ t: r.t })}">${String(Math.floor(r.dep % 3600 / 60)).padStart(2, '0')}</span> <span class="tt-dest">${r.t.dest}</span><span class="tt-info">${r.t.kind}${r.t.seasonal ? '・冬季臨' : ''}${r.i === 0 ? ' ' + originMark() : ''}</span><span class="tt-info">${r.t.cars}${r.platform ? '・' + r.platform + '番線' : ''}</span></button>`).join('')}</div></div>`;
+        html += `<div class="tt-hour"><div class="tt-hour-label">${h}時</div><div class="tt-trains">${rs.map(([r, i]) => `<button class="tt-train" type="button" data-train="${i}" style="border-left-color:${color({ t: r.t, i:r.i })}"><span class="tt-minute" style="color:${color({ t: r.t, i:r.i })}">${String(Math.floor(r.dep % 3600 / 60)).padStart(2, '0')}</span> <span class="tt-dest">${r.t.dest}</span><span class="tt-info">${displayKind(r.t,r.i)}${r.t.seasonal ? '・冬季臨' : ''}${r.i === 0 ? ' ' + originMark() : ''}</span><span class="tt-info">${r.t.cars}${r.platform ? '・' + r.platform + '番線' : ''}</span></button>`).join('')}</div></div>`;
     } html += '</div>'; root.insertAdjacentHTML('beforeend', html); root.querySelectorAll('[data-train]').forEach(el => el.onclick = () => showTTDetail(rows[Number(el.dataset.train)])); }
     $('ttSearch').onclick = () => { if (!$('ttDate').checkValidity()) {
         $('ttDate').reportValidity();
