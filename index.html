@@ -266,8 +266,16 @@ function displayStops(t, first, last) {
     return result;
 }
 function onwardDirection(t,i){
-    if(i<0||i>=t.stops.length-1||t.stops[i][2]==null) return null;
-    const station=t.stops[i][0], next=t.stops[i+1][0];
+    if(i<0||i>=t.stops.length) return null;
+    const station=t.stops[i][0];
+    if(i===t.stops.length-1){
+        // At a terminus, prefer the inbound line's up direction, then another up direction.
+        const options=ttDirections(station), previous=i>0?t.stops[i-1][0]:null;
+        const sameLine=d=>previous!==null&&d.ss.indexOf(previous)>=0;
+        return options.find(d=>d.dir===-1&&sameLine(d))||options.find(d=>d.dir===-1)||options.find(sameLine)||options[0]||null;
+    }
+    if(t.stops[i][2]==null) return null;
+    const next=t.stops[i+1][0];
     return ttDirections(station).find(d=>{const a=d.ss.indexOf(station),b=d.ss.indexOf(next);return b>=0&&Math.sign(b-a)===d.dir;})||null;
 }
 function stationLink(t,i,label){
@@ -276,12 +284,12 @@ function stationLink(t,i,label){
     return `<button type="button" class="station-link" data-station="${t.stops[i][0]}" data-line="${d.line}" data-dir="${d.dir}" aria-label="${t.stops[i][0]}駅 ${d.label}の時刻表">${label}</button>`;
 }
 function originMark() { return '<span class="origin-mark">始発</span>'; }
-function stop(s, t, kind, origin = false) { return `<div class="stop"><div class="clock">${fmt(t)}</div><div class="dot"></div><div class="name">${s[0]}${origin ? originMark() : ''}<span class="platform">${s[3] ? s[3] + '番線　' : ''}${kind}</span></div></div>`; }
+function stop(s, t, kind, origin = false, stationLabel = s[0]) { return `<div class="stop"><div class="clock">${fmt(t)}</div><div class="dot"></div><div class="name">${stationLabel}${origin ? originMark() : ''}<span class="platform">${s[3] ? s[3] + '番線　' : ''}${kind}</span></div></div>`; }
 function renderRoute(p, i, time, reverse, navigated = false, special = null) {
     let a = p[0].dep, b = p.at(-1).arr;
     let html = `<article class="journey"><div class="summary"><div class="option">${navigated ? '到着順で選択した経路' : special === 'first' ? '始発（最も早い到着）' : special === 'last' ? '終電（最も遅い出発）' : i === 0 ? (reverse ? '最も遅い出発' : '最も早い到着') : '別の経路 ' + (i + 1)}</div><div class="times">${fmt(a)} <span class="arrow">→</span> ${fmt(b)}</div><div class="meta"><span>所要 ${duration(b - a)}</span><span>乗換 ${p.length - 1}回</span>${reverse && !navigated && !special ? `<span>指定時刻の${duration(time - b)}前</span>` : ''}</div></div><div class="steps">`;
     p.forEach((e, j) => { let t = e.t, s = t.stops[e.i], z = t.stops[e.j]; if (j)
-        html += `<div class="transfer">乗換　${duration(e.dep - p[j - 1].arr)}</div>`; html += stop(s, e.dep, '発', e.i === 0); let intermediate = displayStops(t,e.i,e.j).slice(1,-1), stoppingCount=intermediate.filter(x=>!x.pass).length; html += `<div class="ride" style="border-color:${color(e)}"><strong style="color:${color(e)}">${lineName(e)}　${rideKind(e)}${t.dest}行き</strong><small>${t.id}${t.seasonal ? '（冬季予定臨）' : ''} ・ ${t.cars} ・ ${duration(e.arr - e.dep)} ・ ${e.j - e.i}駅</small>${intermediate.length ? `<details><summary>途中駅 (${stoppingCount})</summary><ul class="intermediate">${intermediate.map(x => `<li>${x.pass ? '通過　'+x.s[0] : stationLink(t,x.i,fmt(x.s[2] == null ? x.s[1] : x.s[2])+'　<span class="station-link-name">'+x.s[0]+'</span>')}</li>`).join('')}</ul></details>` : ''}</div>` + stop(z, e.arr, '着'); });
+        html += `<div class="transfer">乗換　${duration(e.dep - p[j - 1].arr)}</div>`; html += stop(s, e.dep, '発', e.i === 0); let intermediate = displayStops(t,e.i,e.j).slice(1,-1), stoppingCount=intermediate.filter(x=>!x.pass).length; html += `<div class="ride" style="border-color:${color(e)}"><strong style="color:${color(e)}">${lineName(e)}　${rideKind(e)}${t.dest}行き</strong><small>${t.id}${t.seasonal ? '（冬季予定臨）' : ''} ・ ${t.cars} ・ ${duration(e.arr - e.dep)} ・ ${e.j - e.i}駅</small>${intermediate.length ? `<details><summary>途中駅 (${stoppingCount})</summary><ul class="intermediate">${intermediate.map(x => `<li>${x.pass ? '通過　'+x.s[0] : stationLink(t,x.i,fmt(x.s[2] == null ? x.s[1] : x.s[2])+'　<span class="station-link-name">'+x.s[0]+'</span>')}</li>`).join('')}</ul></details>` : ''}</div>` + stop(z, e.arr, '着', false, e.j===t.stops.length-1 ? stationLink(t,e.j,z[0]) : z[0]); });
     return html + '</div></article>';
 }
 // Official holiday dates published by the Cabinet Office for 2026 and 2027.
@@ -489,7 +497,7 @@ if (typeof document !== 'undefined') {
     $('ttStation').onchange = () => { refreshTTDirections(); $('ttResults').replaceChildren(); };
     $('ttDate').onchange = () => { $('ttResults').replaceChildren(); };
     $('ttDirection').onchange = () => { $('ttResultDirection').value = $('ttDirection').value; $('ttResults').replaceChildren(); };
-    function showTTDetail(row) { const { t, i } = row; $('ttDetailTitle').textContent = displayKind(t,i) + ' ' + t.dest + '行き'; $('ttDetailBody').innerHTML = `<p class="tt-detail-sub">${t.id} ・ ${t.cars}${t.seasonal ? ' ・ 冬季予定臨' : ''}</p><table class="tt-stoplist"><thead><tr><th>駅名</th><th>着</th><th>発</th><th>番線</th></tr></thead><tbody>${displayStops(t,0,t.stops.length-1).map(x => { var s=x.s,j=x.i; if(x.pass) return `<tr class="pass-row"><td>${s[0]}</td><td colspan="2">通過</td><td></td></tr>`; var _a; return `<tr class="${j === i ? 'current' : ''}${j>0 && j<t.stops.length-1 && onwardDirection(t,j) ? ' station-row-link' : ''}"><td>${j>0 && j<t.stops.length-1 ? stationLink(t,j,s[0]) : s[0]}${j === 0 ? originMark() : ''}</td><td>${s[1] == null ? '—' : fmt(s[1])}</td><td>${s[2] == null ? '—' : fmt(s[2])}</td><td>${(_a = s[3]) !== null && _a !== void 0 ? _a : '—'}</td></tr>`; }).join('')}</tbody></table>`; const dlg = $('ttDetail'); try {
+    function showTTDetail(row) { const { t, i } = row; $('ttDetailTitle').textContent = displayKind(t,i) + ' ' + t.dest + '行き'; $('ttDetailBody').innerHTML = `<p class="tt-detail-sub">${t.id} ・ ${t.cars}${t.seasonal ? ' ・ 冬季予定臨' : ''}</p><table class="tt-stoplist"><thead><tr><th>駅名</th><th>着</th><th>発</th><th>番線</th></tr></thead><tbody>${displayStops(t,0,t.stops.length-1).map(x => { var s=x.s,j=x.i; if(x.pass) return `<tr class="pass-row"><td>${s[0]}</td><td colspan="2">通過</td><td></td></tr>`; var _a; return `<tr class="${j === i ? 'current' : ''}${j>0 && onwardDirection(t,j) ? ' station-row-link' : ''}"><td>${j>0 ? stationLink(t,j,s[0]) : s[0]}${j === 0 ? originMark() : ''}</td><td>${s[1] == null ? '—' : fmt(s[1])}</td><td>${s[2] == null ? '—' : fmt(s[2])}</td><td>${(_a = s[3]) !== null && _a !== void 0 ? _a : '—'}</td></tr>`; }).join('')}</tbody></table>`; const dlg = $('ttDetail'); try {
         if (typeof dlg.showModal === 'function') {
             dlg.showModal();
             return;
