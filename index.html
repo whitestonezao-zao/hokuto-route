@@ -103,6 +103,7 @@ select,input[type=date]{max-width:100%;min-width:0}.tt-detail:not([open]){displa
 .station-link{display:inline-block;background:none;border:0;border-radius:4px;padding:3px 2px;color:var(--blue);font:inherit;text-align:left;cursor:pointer;text-decoration:underline;text-underline-offset:3px;touch-action:manipulation}.station-link:hover{background:#eaf3fc}.station-link:focus{outline:2px solid var(--blue);outline-offset:1px}.intermediate .station-link{width:100%;padding:3px 0;text-decoration:none}.intermediate .station-link .station-link-name{text-decoration:underline;text-underline-offset:3px}.tt-stoplist .station-link{max-width:100%;overflow-wrap:anywhere}@media(pointer:coarse){.station-link,.intermediate .station-link{min-height:40px;padding-top:8px;padding-bottom:8px}}
 
 .tt-train.next-departure,.tt-train.next-departure:hover,.tt-train.next-departure:focus{background:#bdf9e6;border-top-color:#8ce7cc;border-right-color:#8ce7cc;border-bottom-color:#8ce7cc}
+.tt-train.arrival-next,.tt-train.arrival-next:hover,.tt-train.arrival-next:focus{background:#ffe3ed;border-top-color:#f4b9ce;border-right-color:#f4b9ce;border-bottom-color:#f4b9ce}.tt-arrival-reference{font-size:13px;color:#96536f;margin:0 0 12px}
 .tt-stoplist tr.station-row-link{cursor:pointer;touch-action:manipulation}.tt-stoplist tr.station-row-link:hover{background:#eff6fd}
 </style></head><body><header><div class="inner"><div class="logo">北</div><div><h1>北斗鉄道乗換案内</h1><small>HOKUTO RAILWAY / ROUTE SEARCH</small></div></div></header><main><nav class="main-nav" aria-label="機能選択"><button type="button" id="navRoute" aria-current="page">乗換案内</button><button type="button" id="navTT">時刻表</button></nav><form class="panel" id="form"><h2>経路を検索</h2><div class="station-fields"><div><label for="from">出発駅</label><select id="from"></select></div><button class="swap" type="button" id="swap" aria-label="出発駅と到着駅を入れ替え">⇄</button><div><label for="to">到着駅</label><select id="to"></select></div></div><div class="settings"><div class="date-row"><div><label for="date">指定日</label><input type="date" id="date" min="2026-01-01" max="2027-12-31" required></div><div><label>適用ダイヤ</label><output id="dayLabel" class="day-label" aria-live="polite"></output></div><p class="date-caption" id="dateCaption">土日・祝日は休日ダイヤを適用します。</p></div><div><label>検索条件</label><div class="seg"><label><input type="radio" name="mode" value="depart">出発</label><label><input type="radio" name="mode" value="arrive" checked>到着</label></div></div><div class="time-control"><label for="hour">指定時刻</label><div class="time-fields"><select id="hour" aria-label="時"></select><span>時</span><select id="minute" aria-label="分"></select><span>分</span></div><div class="edge-search"><button type="button" id="nowTrain" aria-pressed="false">現在時刻</button><button type="button" id="firstTrain" aria-pressed="false">始発</button><button type="button" id="lastTrain" aria-pressed="false">終電</button></div><p id="specialCaption" class="special-caption" aria-live="polite" hidden></p></div><div><label for="transfer">最小乗換時間</label><select id="transfer"><option value="0">0分</option><option value="1">1分</option><option value="2" selected>2分（標準）</option><option value="3">3分</option><option value="5">5分</option><option value="10">10分</option></select></div></div><button class="search" type="submit">検索する</button><p class="note">到着指定は指定時刻までに着ける最も遅い出発便、出発指定は指定時刻以降の最も早い到着便を優先します。</p></form><section id="resultPage" hidden><button type="button" class="result-back" id="backToSearch">← 検索条件に戻る</button><div id="resultContext" class="result-context"></div><section id="results" aria-live="polite"></section></section><section id="ttPage" hidden><div class="panel"><h2>駅時刻表</h2><div class="tt-fields"><div><label for="ttStation">駅</label><select id="ttStation"></select></div><div><label for="ttDate">指定日</label><input type="date" id="ttDate" min="2026-01-01" max="2027-12-31" required></div><div class="tt-dir"><label for="ttDirection">路線・方面</label><select id="ttDirection"></select></div></div><button class="search" type="button" id="ttSearch">時刻表を表示</button></div></section><section id="ttResultPage" hidden><button type="button" class="result-back" id="ttBack">← 時刻表の検索条件に戻る</button><div class="panel tt-result-controls"><label for="ttResultDirection">路線・方面</label><select id="ttResultDirection"></select></div><section id="ttResults" aria-live="polite"></section></section><dialog id="ttDetail" class="tt-detail"><div class="tt-detail-top"><h2 id="ttDetailTitle">列車詳細</h2><button type="button" class="tt-close" id="ttClose">閉じる</button></div><div id="ttDetailBody"></div></dialog></main><script>
 // Compatibility for older mobile Safari.
@@ -281,7 +282,7 @@ function onwardDirection(t,i){
 function stationLink(t,i,label){
     const d=onwardDirection(t,i);
     if(!d) return label;
-    return `<button type="button" class="station-link" data-station="${t.stops[i][0]}" data-line="${d.line}" data-dir="${d.dir}" aria-label="${t.stops[i][0]}駅 ${d.label}の時刻表">${label}</button>`;
+    return `<button type="button" class="station-link" data-station="${t.stops[i][0]}" data-line="${d.line}" data-dir="${d.dir}" data-arrival="${t.stops[i][1] == null ? t.stops[i][2] : t.stops[i][1]}" aria-label="${t.stops[i][0]}駅 ${d.label}の時刻表">${label}</button>`;
 }
 function originMark() { return '<span class="origin-mark">始発</span>'; }
 function stop(s, t, kind, origin = false, stationLabel = s[0]) { return `<div class="stop"><div class="clock">${fmt(t)}</div><div class="dot"></div><div class="name">${stationLabel}${origin ? originMark() : ''}<span class="platform">${s[3] ? s[3] + '番線　' : ''}${kind}</span></div></div>`; }
@@ -480,10 +481,10 @@ if (typeof document !== 'undefined') {
     $('ttStation').innerHTML = $('from').innerHTML;
     $('ttStation').value = $('from').value;
     $('ttDate').value = $('date').value;
-    let ttOptions = [], ttInitialized = false;
+    let ttOptions = [], ttInitialized = false, ttArrival = null;
     function refreshTTDirections() { ttOptions = ttDirections($('ttStation').value); $('ttDirection').replaceChildren(); ttOptions.forEach((d, i) => { const o = document.createElement('option'); o.value = String(i); o.textContent = d.label; $('ttDirection').appendChild(o); }); $('ttResultDirection').innerHTML = $('ttDirection').innerHTML; $('ttResultDirection').value = $('ttDirection').value; }
     refreshTTDirections();
-    function openTT() { if (!ttInitialized) {
+    function openTT() { ttArrival=null; if (!ttInitialized) {
         $('ttStation').value = $('from').value;
         $('ttDate').value = $('date').value;
         refreshTTDirections();
@@ -513,11 +514,11 @@ if (typeof document !== 'undefined') {
     else
         dlg.removeAttribute('open'); }
     $('ttClose').onclick = closeTTDetail;
-    function ttSelection(){const d=ttOptions[Number($('ttDirection').value)];return {station:$('ttStation').value,date:$('ttDate').value,line:d&&d.line,dir:d&&d.dir};}
-    function restoreTTSelection(sel){$('ttStation').value=sel.station;$('ttDate').value=sel.date;refreshTTDirections();const i=ttOptions.findIndex(d=>d.line===sel.line&&d.dir===sel.dir);if(i>=0){$('ttDirection').value=String(i);$('ttResultDirection').value=String(i);}ttInitialized=true;}
+    function ttSelection(){const d=ttOptions[Number($('ttDirection').value)];return {station:$('ttStation').value,date:$('ttDate').value,line:d&&d.line,dir:d&&d.dir,arrival:ttArrival};}
+    function restoreTTSelection(sel){ttArrival=typeof sel.arrival==='number'&&Number.isFinite(sel.arrival)?sel.arrival:null;$('ttStation').value=sel.station;$('ttDate').value=sel.date;refreshTTDirections();const i=ttOptions.findIndex(d=>d.line===sel.line&&d.dir===sel.dir);if(i>=0){$('ttDirection').value=String(i);$('ttResultDirection').value=String(i);}ttInitialized=true;}
     function updateTTBack(){$('ttBack').textContent=history.state&&history.state.ttJump?'← 前の画面に戻る':'← 時刻表の検索条件に戻る';}
     function jumpToTT(el,date){
-        const sel={station:el.dataset.station,date:date,line:el.dataset.line,dir:Number(el.dataset.dir)};
+        const sel={station:el.dataset.station,date:date,line:el.dataset.line,dir:Number(el.dataset.dir),arrival:el.dataset.arrival==null||el.dataset.arrival===''||el.dataset.arrival==='null'?null:Number(el.dataset.arrival)};
         if(!ttDirections(sel.station).some(d=>d.line===sel.line&&d.dir===sel.dir))return;
         if(location.hash==='#timetable-results') safeHistory('replaceState',Object.assign({},history.state||{},{hokutoTTResult:true,ttSelection:ttSelection()}),'#timetable-results');
         closeTTDetail();restoreTTSelection(sel);renderTT();safeHistory('pushState',{hokutoTTResult:true,ttJump:true,ttSelection:ttSelection()},'#timetable-results');showPage('ttResult');updateTTBack();
@@ -537,14 +538,24 @@ if (typeof document !== 'undefined') {
         const now=jstParts();
         const seconds=now.hour*3600+now.minute*60+now.second;
         const cards=root.querySelectorAll('[data-dep]');
-        let next=null;
+        let next=null, arrivalNext=null;
+        if(ttArrival!==null){
+            for(let i=0;i<cards.length;i++){
+                const dep=Number(cards[i].dataset.dep);
+                if(dep>=ttArrival&&(arrivalNext===null||dep<arrivalNext))arrivalNext=dep;
+            }
+        }
         if(root.dataset.date===now.date){
             for(let i=0;i<cards.length;i++){
                 const dep=Number(cards[i].dataset.dep);
                 if(dep>=seconds&&(next===null||dep<next))next=dep;
             }
         }
-        for(let i=0;i<cards.length;i++)cards[i].classList.toggle('next-departure',next!==null&&Number(cards[i].dataset.dep)===next);
+        for(let i=0;i<cards.length;i++){
+            const dep=Number(cards[i].dataset.dep);
+            cards[i].classList.toggle('next-departure',next!==null&&dep===next);
+            cards[i].classList.toggle('arrival-next',arrivalNext!==null&&dep===arrivalNext);
+        }
     }
     window.setInterval(updateNextDeparture,1000);
     window.addEventListener('focus',updateNextDeparture);
@@ -553,7 +564,7 @@ if (typeof document !== 'undefined') {
         $('ttDate').reportValidity();
         return;
     } const station = $('ttStation').value, date = $('ttDate').value, info = dayInfo(date), dir = ttOptions[Number($('ttDirection').value)]; if (!dir)
-        return; const rows = timetableRows(info.day, station, dir), root = $('ttResults'); root.dataset.date=date; root.innerHTML = `<h2 class="tt-heading">${station}駅　発車時刻</h2><p class="tt-caption">${info.label}・${dayLabel(info.day)}</p>`; if (!rows.length) {
+        return; const rows = timetableRows(info.day, station, dir), root = $('ttResults'); root.dataset.date=date; root.innerHTML = `<h2 class="tt-heading">${station}駅　発車時刻</h2><p class="tt-caption">${info.label}・${dayLabel(info.day)}</p>${ttArrival!==null?`<p class="tt-arrival-reference">到着時刻 ${fmt(ttArrival)} 以降の次発便をピンク色で表示</p>`:''}`; if (!rows.length) {
         root.insertAdjacentHTML('beforeend', '<div class="error">この方面の列車はありません。</div>');
         return;
     } const groups = new Map(); rows.forEach((r, i) => { const h = Math.floor(r.dep / 3600); if (!groups.has(h))
@@ -564,7 +575,7 @@ if (typeof document !== 'undefined') {
         $('ttDate').reportValidity();
         return;
     } if (!ttOptions[Number($('ttDirection').value)])
-        return; $('ttResultDirection').value = $('ttDirection').value; renderTT(); if (location.hash !== '#timetable-results')
+        return; ttArrival=null; $('ttResultDirection').value = $('ttDirection').value; renderTT(); if (location.hash !== '#timetable-results')
         safeHistory('pushState', { hokutoTTResult: true, ttSelection:ttSelection() }, '#timetable-results'); showPage('ttResult'); updateTTBack(); };
     $('ttResultDirection').onchange = () => { $('ttDirection').value = $('ttResultDirection').value; renderTT(); if(location.hash==='#timetable-results')safeHistory('replaceState',Object.assign({},history.state||{},{hokutoTTResult:true,ttSelection:ttSelection()}),'#timetable-results'); };
     $('ttBack').onclick = () => { var _a; if (location.hash === '#timetable-results' && ((_a = history.state) === null || _a === void 0 ? void 0 : _a.hokutoTTResult))
